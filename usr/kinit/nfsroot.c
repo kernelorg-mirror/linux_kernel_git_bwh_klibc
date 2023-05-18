@@ -49,15 +49,16 @@ int mount_nfs_root(int argc, char *argv[], int flags)
 	char *nfs_argv[NFS_ARGC + 1] = { "NFS-Mount" };
 
 	for (dev = ifaces; dev; dev = dev->next) {
-		if (dev->ip_server != INADDR_NONE &&
-		    dev->ip_server != INADDR_ANY) {
-			addr.s_addr = dev->ip_server;
-			client = dev->ip_addr;
+		assert(dev->family == AF_INET);
+		if (dev->ip_server.v4 != INADDR_NONE &&
+		    dev->ip_server.v4 != INADDR_ANY) {
+			addr.s_addr = dev->ip_server.v4;
+			client = dev->ip_addr.v4;
 			dev_bootpath = dev->bootpath;
 			break;
 		}
-		if (dev->ip_addr != INADDR_NONE && dev->ip_addr != INADDR_ANY)
-			client = dev->ip_addr;
+		if (dev->ip_addr.v4 != INADDR_NONE && dev->ip_addr.v4 != INADDR_ANY)
+			client = dev->ip_addr.v4;
 	}
 
 	/*

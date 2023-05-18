@@ -8,6 +8,11 @@
 #define BPLEN		256
 #define FNLEN		128			/* from DHCP  RFC 2131 */
 
+typedef union {
+	uint32_t v4;
+} ip_addr;
+
+/* IPv4 only */
 struct route {
 	uint32_t subnet;			/* subnet            */
 	uint32_t netmask_width;	/* subnet mask width */
@@ -26,19 +31,20 @@ struct netdev {
 	unsigned int caps;	/* Capabilities         */
 	time_t open_time;
 
-	struct {		/* BOOTP/DHCP info      */
+	struct {		/* BOOTP/DHCPv4 info      */
 		int fd;
 		uint32_t xid;
 		uint32_t gateway; /* BOOTP/DHCP gateway   */
 	} bootp;
 
+	int family;		/* address family used	*/
 	uint8_t proto;          /* a protocol used (e.g. PROTO_DHCP) */
-	uint32_t ip_addr;	/* my address           */
+	ip_addr ip_addr;	/* my address           */
 	int ip_prefix_len; 	/* prefix length / netmask width */
 	uint32_t ip_broadcast;	/* broadcast address    */
-	uint32_t ip_server;	/* server address       */
-	uint32_t ip_gateway;	/* my gateway           */
-	uint32_t ip_nameserver[2];	/* two nameservers      */
+	ip_addr ip_server;	/* server address       */
+	ip_addr ip_gateway;	/* my gateway           */
+	ip_addr ip_nameserver[2];	/* two nameservers    */
 	uint32_t serverid;		/* dhcp serverid        */
 	uint32_t dhcpleasetime;	/* duration in seconds  */
 	char reqhostname[SYS_NMLN];	/* requested hostname   */

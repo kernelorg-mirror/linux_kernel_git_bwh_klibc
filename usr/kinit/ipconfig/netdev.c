@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
+#include <assert.h>
 #include <net/if.h>
 #include <net/if_arp.h>
 #include <netinet/in.h>
@@ -58,8 +59,8 @@ int netdev_setaddress(struct netdev *dev)
 
 	copy_name(dev, &ifr);
 
-	if (dev->ip_addr != INADDR_ANY &&
-	    netdev_sif_addr(&ifr, SIOCSIFADDR, dev->ip_addr) == -1) {
+	if (dev->ip_addr.v4 != INADDR_ANY &&
+	    netdev_sif_addr(&ifr, SIOCSIFADDR, dev->ip_addr.v4) == -1) {
 		perror("SIOCSIFADDR");
 		return -1;
 	}
@@ -115,11 +116,11 @@ int netdev_setroutes(struct netdev *dev)
 				return -1;
 			}
 		}
-	} else if (dev->ip_gateway != INADDR_ANY) {
+	} else if (dev->family == AF_INET && dev->ip_gateway.v4 != INADDR_ANY) {
 		memset(&r, 0, sizeof(r));
 
 		set_s_addr(&r.rt_dst, INADDR_ANY);
-		set_s_addr(&r.rt_gateway, dev->ip_gateway);
+		set_s_addr(&r.rt_gateway, dev->ip_gateway.v4);
 		set_s_addr(&r.rt_genmask, INADDR_ANY);
 		r.rt_flags = RTF_UP | RTF_GATEWAY;
 
@@ -252,11 +253,12 @@ int netdev_init_if(struct netdev *dev)
 	/*
 	 * Try to get the current interface information.
 	 */
-	if (dev->ip_addr == INADDR_NONE &&
-	    netdev_gif_addr(&ifr, SIOCGIFADDR, &dev->ip_addr) == -1) {
+	assert(dev->family == AF_INET);
+	if (dev->ip_addr.v4 == INADDR_NONE &&
+	    netdev_gif_addr(&ifr, SIOCGIFADDR, &dev->ip_addr.v4) == -1) {
 		fprintf(stderr, "ipconfig: %s: SIOCGIFADDR: %s\n",
 			dev->name, strerror(errno));
-		dev->ip_addr = 0;
+		dev->ip_addr.v4 = 0;
 		dev->ip_broadcast = 0;
 		dev->ip_prefix_len = -1;
 		return 0;

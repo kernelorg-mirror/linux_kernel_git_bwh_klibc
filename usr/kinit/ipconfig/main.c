@@ -12,6 +12,7 @@
 #include <dirent.h>
 #include <fcntl.h>
 #include <unistd.h>		/* for getopts */
+#include <assert.h>
 
 #include <net/if_arp.h>
 
@@ -67,6 +68,13 @@ static inline const char *my_inet_ntoa(uint32_t addr)
 	return inet_ntoa(a);
 }
 
+static const char *my_inet_ntop(int family, const void *addr)
+{
+	static char buf[INET6_ADDRSTRLEN];
+
+	return inet_ntop(family, addr, buf, sizeof(buf));
+}
+
 static void print_device_config(struct netdev *dev)
 {
 	int dns0_spaces;
@@ -75,11 +83,15 @@ static void print_device_config(struct netdev *dev)
 	if (dev->proto == PROTO_BOOTP || dev->proto == PROTO_DHCP)
 		printf(" (%s from %s)", protoinfos[dev->proto].name,
 		       my_inet_ntoa(dev->serverid ?
-				    dev->serverid : dev->ip_server));
+				    dev->serverid : dev->ip_server.v4));
 
-	printf(":\n address: %s/%d ", my_inet_ntoa(dev->ip_addr),
+	printf(":\n address: %s/%d ",
+	       my_inet_ntop(dev->family, &dev->ip_addr),
 	       dev->ip_prefix_len);
-	printf("broadcast: %-16s\n", my_inet_ntoa(dev->ip_broadcast));
+	if (dev->family == AF_INET)
+		printf("broadcast: %-16s",
+			my_inet_ntoa(dev->ip_broadcast));
+	printf("\n");
 	if (dev->routes != NULL) {
 		struct route *cur;
 		char *delim = "";
@@ -94,20 +106,26 @@ static void print_device_config(struct netdev *dev)
 		printf("\n");
 		dns0_spaces = 3;
 		dns1_spaces = 5;
-	} else {
-		printf(" gateway: %-16s", my_inet_ntoa(dev->ip_gateway));
+	} else if (dev->family == AF_INET) {
+		printf(" gateway: %-16s", my_inet_ntoa(dev->ip_gateway.v4));
 		dns0_spaces = 5;
 		dns1_spaces = 3;
+	} else {
+		dns0_spaces = 0;
+		dns1_spaces = 0;
 	}
-	printf(" dns0%*c: %-16s", dns0_spaces, ' ', my_inet_ntoa(dev->ip_nameserver[0]));
-	printf(" dns1%*c: %-16s\n", dns1_spaces, ' ', my_inet_ntoa(dev->ip_nameserver[1]));
+	printf(" dns0%*c: %-16s", dns0_spaces, ' ',
+	       my_inet_ntop(dev->family, &dev->ip_nameserver[0]));
+	printf(" dns1%*c: %-16s\n", dns1_spaces, ' ',
+	       my_inet_ntop(dev->family, &dev->ip_nameserver[1]));
 	if (dev->hostname[0])
 		printf(" host   : %-64s\n", dev->hostname);
 	if (dev->dnsdomainname[0])
 		printf(" domain : %-64s\n", dev->dnsdomainname);
 	if (dev->nisdomainname[0])
 		printf(" nisdomain: %-64s\n", dev->nisdomainname);
-	printf(" rootserver: %s ", my_inet_ntoa(dev->ip_server));
+	printf(" rootserver: %s ",
+	       my_inet_ntop(dev->family, &dev->ip_server));
 	printf("rootpath: %s\n", dev->bootpath);
 	printf(" filename  : %s\n", dev->filename);
 }
@@ -173,8 +191,10 @@ static void dump_device_config(struct netdev *dev)
 	if (f) {
 		write_option(f, "DEVICE", dev->name);
 		write_option(f, "PROTO", protoinfos[dev->proto].name);
+		/* TODO: Option names will need to change for IPv6 */
+		assert(dev->family == AF_INET);
 		write_option(f, "IPV4ADDR",
-				my_inet_ntoa(dev->ip_addr));
+				my_inet_ntoa(dev->ip_addr.v4));
 		write_option(f, "IPV4BROADCAST",
 				my_inet_ntoa(dev->ip_broadcast));
 		write_option(f, "IPV4NETMASK",
@@ -195,17 +215,17 @@ static void dump_device_config(struct netdev *dev)
 			}
 		} else {
 			write_option(f, "IPV4GATEWAY",
-					my_inet_ntoa(dev->ip_gateway));
+				     my_inet_ntoa(dev->ip_gateway.v4));
 		}
 		write_option(f, "IPV4DNS0",
-				my_inet_ntoa(dev->ip_nameserver[0]));
+			     my_inet_ntop(dev->family, &dev->ip_nameserver[0]));
 		write_option(f, "IPV4DNS1",
-				my_inet_ntoa(dev->ip_nameserver[1]));
+			     my_inet_ntop(dev->family, &dev->ip_nameserver[1]));
 		write_option(f, "HOSTNAME",  dev->hostname);
 		write_option(f, "DNSDOMAIN", dev->dnsdomainname);
 		write_option(f, "NISDOMAIN", dev->nisdomainname);
 		write_option(f, "ROOTSERVER",
-				my_inet_ntoa(dev->ip_server));
+			     my_inet_ntop(dev->family, &dev->ip_server));
 		write_option(f, "ROOTPATH", dev->bootpath);
 		write_option(f, "filename", dev->filename);
 		sprintf(buf21, "%ld", (long)dev->uptime);
@@ -232,14 +252,14 @@ static int inet_class_prefix_len(uint32_t ip)
 
 static void postprocess_device(struct netdev *dev)
 {
-	if (dev->ip_prefix_len <= 0) {
-		dev->ip_prefix_len = inet_class_prefix_len(dev->ip_addr);
+	if (dev->family == AF_INET && dev->ip_prefix_len <= 0) {
+		dev->ip_prefix_len = inet_class_prefix_len(dev->ip_addr.v4);
 		printf("IP-Config: %s guessed prefix length %d\n",
 		       dev->name, dev->ip_prefix_len);
 	}
-	if (dev->ip_broadcast == INADDR_ANY) {
+	if (dev->family == AF_INET && dev->ip_broadcast == INADDR_ANY) {
 		uint32_t netmask = netdev_genmask(dev->ip_prefix_len);
-		dev->ip_broadcast = (dev->ip_addr & netmask) | ~netmask;
+		dev->ip_broadcast = (dev->ip_addr.v4 & netmask) | ~netmask;
 		printf("IP-Config: %s guessed broadcast address %s\n",
 		       dev->name, my_inet_ntoa(dev->ip_broadcast));
 	}
@@ -533,7 +553,7 @@ static int add_one_dev(struct netdev *dev)
 	/*
 	 * Select the state that we start from.
 	 */
-	if (dev->caps & CAP_DHCP && dev->ip_addr == INADDR_ANY)
+	if (dev->caps & CAP_DHCP && dev->ip_addr.v4 == INADDR_ANY)
 		state->restart_state = state->state = DEVST_DHCPDISC;
 	else if (dev->caps & CAP_DHCP)
 		state->restart_state = state->state = DEVST_DHCPREQ;
@@ -548,21 +568,24 @@ static int add_one_dev(struct netdev *dev)
 	return 0;
 }
 
-static void parse_addr(uint32_t *addr, const char *ip)
+static void parse_addr(int *family, ip_addr *addr, const char *ip)
 {
 	struct in_addr in;
+
+	assert(*family == AF_INET);
 	if (inet_aton(ip, &in) == 0) {
 		fprintf(stderr, "%s: can't parse IP address '%s'\n",
 			progname, ip);
 		longjmp(abort_buf, 1);
 	}
-	*addr = in.s_addr;
+	addr->v4 = in.s_addr;
 }
 
-static unsigned int parse_proto(const char *ip)
+static unsigned int parse_proto(int *family, const char *ip)
 {
 	unsigned int caps = 0;
 
+	assert(*family == AF_INET);
 	if (*ip == '\0' || strcmp(ip, "on") == 0 || strcmp(ip, "any") == 0)
 		caps = CAP_BOOTP | CAP_DHCP;
 	else if (strcmp(ip, "dhcp") == 0)
@@ -590,6 +613,8 @@ static int parse_device(struct netdev *dev, char *ip)
 
 	dprintf("IP-Config: parse_device: \"%s\"\n", ip);
 
+	dev->family = AF_INET;
+
 	if (strncmp(ip, "ip=", 3) == 0) {
 		ip += 3;
 		is_ip = 1;
@@ -601,7 +626,7 @@ static int parse_device(struct netdev *dev, char *ip)
 	if (!strchr(ip, ':')) {
 		/* Only one option, e.g. "ip=dhcp", or an interface name */
 		if (is_ip) {
-			dev->caps = parse_proto(ip);
+			dev->caps = parse_proto(&dev->family, ip);
 			bringup_first = 1;
 		} else {
 			dev->name = ip;
@@ -616,21 +641,22 @@ static int parse_device(struct netdev *dev, char *ip)
 			dprintf("IP-Config: opt #%d: '%s'\n", opt, ip);
 			switch (opt) {
 			case 0:
-				parse_addr(&dev->ip_addr, ip);
+				parse_addr(&dev->family, &dev->ip_addr, ip);
 				dev->caps = 0;
 				break;
 			case 1:
-				parse_addr(&dev->ip_server, ip);
+				parse_addr(&dev->family, &dev->ip_server, ip);
 				break;
 			case 2:
-				parse_addr(&dev->ip_gateway, ip);
+				parse_addr(&dev->family, &dev->ip_gateway, ip);
 				break;
 			case 3: {
-				uint32_t netmask;
+				ip_addr netmask;
 				/* TODO: support prefix length here as well */
-				parse_addr(&netmask, ip);
-				dev->ip_prefix_len =
-					netdev_netmask_width(netmask);
+				parse_addr(&dev->family, &netmask, ip);
+				if (dev->family == AF_INET)
+					dev->ip_prefix_len =
+						netdev_netmask_width(netmask.v4);
 				break;
 			}
 			case 4:
@@ -643,13 +669,13 @@ static int parse_device(struct netdev *dev, char *ip)
 				dev->name = ip;
 				break;
 			case 6:
-				dev->caps = parse_proto(ip);
+				dev->caps = parse_proto(&dev->family, ip);
 				break;
 			case 7:
-				parse_addr(&dev->ip_nameserver[0], ip);
+				parse_addr(&dev->family, &dev->ip_nameserver[0], ip);
 				break;
 			case 8:
-				parse_addr(&dev->ip_nameserver[1], ip);
+				parse_addr(&dev->family, &dev->ip_nameserver[1], ip);
 				break;
 			case 9:
 				/* NTP server - ignore */
@@ -681,18 +707,19 @@ static void bringup_device(struct netdev *dev)
 
 static void bringup_one_dev(struct netdev *template, struct netdev *dev)
 {
-	if (template->ip_addr != INADDR_NONE)
-		dev->ip_addr = template->ip_addr;
-	if (template->ip_server != INADDR_NONE)
-		dev->ip_server = template->ip_server;
-	if (template->ip_gateway != INADDR_NONE)
-		dev->ip_gateway = template->ip_gateway;
+	assert(dev->family == AF_INET && template->family == AF_INET);
+	if (template->ip_addr.v4 != INADDR_NONE)
+		dev->ip_addr.v4 = template->ip_addr.v4;
+	if (template->ip_server.v4 != INADDR_NONE)
+		dev->ip_server.v4 = template->ip_server.v4;
+	if (template->ip_gateway.v4 != INADDR_NONE)
+		dev->ip_gateway.v4 = template->ip_gateway.v4;
 	if (template->ip_prefix_len > 0)
 		dev->ip_prefix_len = template->ip_prefix_len;
-	if (template->ip_nameserver[0] != INADDR_NONE)
-		dev->ip_nameserver[0] = template->ip_nameserver[0];
-	if (template->ip_nameserver[1] != INADDR_NONE)
-		dev->ip_nameserver[1] = template->ip_nameserver[1];
+	if (template->ip_nameserver[0].v4 != INADDR_NONE)
+		dev->ip_nameserver[0].v4 = template->ip_nameserver[0].v4;
+	if (template->ip_nameserver[1].v4 != INADDR_NONE)
+		dev->ip_nameserver[1].v4 = template->ip_nameserver[1].v4;
 	if (template->hostname[0] != '\0')
 		strcpy(dev->hostname, template->hostname);
 	if (template->reqhostname[0] != '\0')
@@ -860,9 +887,11 @@ int ipconfig_main(int argc, char *argv[])
 			break;
 
 		switch (c) {
-		case 'c':
-			default_caps = parse_proto(optarg);
+		case 'c': {
+			int family = AF_INET;
+			default_caps = parse_proto(&family, optarg);
 			break;
+		}
 		case 'p':
 			port = atoi(optarg);
 			if (port <= 0 || port > USHRT_MAX) {

@@ -45,7 +45,7 @@ int bootp_send_request(struct netdev *dev)
 	bootp.op	= BOOTP_REQUEST, bootp.htype = dev->hwtype;
 	bootp.hlen	= dev->hwlen;
 	bootp.xid	= dev->bootp.xid;
-	bootp.ciaddr	= dev->ip_addr;
+	bootp.ciaddr	= dev->ip_addr.v4;
 	bootp.secs	= htons(time(NULL) - dev->open_time);
 	memcpy(bootp.chaddr, dev->hwaddr, 16);
 
@@ -360,13 +360,13 @@ int bootp_parse(struct netdev *dev, struct bootp_hdr *hdr,
 	int16_t ext121_len = 0;
 
 	dev->bootp.gateway	= hdr->giaddr;
-	dev->ip_addr		= hdr->yiaddr;
-	dev->ip_server		= hdr->siaddr;
+	dev->ip_addr.v4		= hdr->yiaddr;
+	dev->ip_server.v4	= hdr->siaddr;
 	dev->ip_prefix_len	= -1;
 	dev->ip_broadcast	= INADDR_ANY;
-	dev->ip_gateway		= hdr->giaddr;
-	dev->ip_nameserver[0]	= INADDR_ANY;
-	dev->ip_nameserver[1]	= INADDR_ANY;
+	dev->ip_gateway.v4	= hdr->giaddr;
+	dev->ip_nameserver[0].v4 = INADDR_ANY;
+	dev->ip_nameserver[1].v4 = INADDR_ANY;
 	dev->hostname[0]	= '\0';
 	dev->nisdomainname[0]	= '\0';
 	dev->bootpath[0]	= '\0';
@@ -442,7 +442,7 @@ int bootp_parse(struct netdev *dev, struct bootp_hdr *hdr,
 				dev->nisdomainname[len] = '\0';
 				break;
 			case 54:	/* server identifier */
-				if (len == 4 && !dev->ip_server)
+				if (len == 4 && !dev->ip_server.v4)
 					memcpy(&dev->ip_server, ext, 4);
 				break;
 			case 119:	/* Domain Search Option */

@@ -263,8 +263,8 @@ static int dhcp_send(struct netdev *dev, struct iovec *vec)
  */
 int dhcp_send_discover(struct netdev *dev)
 {
-	dev->ip_addr = INADDR_ANY;
-	dev->ip_gateway = INADDR_ANY;
+	dev->ip_addr.v4 = INADDR_ANY;
+	dev->ip_gateway.v4 = INADDR_ANY;
 
 	dprintf("-> dhcp discover ");
 

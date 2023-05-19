@@ -362,7 +362,7 @@ int bootp_parse(struct netdev *dev, struct bootp_hdr *hdr,
 	dev->bootp.gateway	= hdr->giaddr;
 	dev->ip_addr		= hdr->yiaddr;
 	dev->ip_server		= hdr->siaddr;
-	dev->ip_netmask		= INADDR_ANY;
+	dev->ip_prefix_len	= -1;
 	dev->ip_broadcast	= INADDR_ANY;
 	dev->ip_gateway		= hdr->giaddr;
 	dev->ip_nameserver[0]	= INADDR_ANY;
@@ -393,8 +393,12 @@ int bootp_parse(struct netdev *dev, struct bootp_hdr *hdr,
 				break;
 			switch (opt) {
 			case 1:	/* subnet mask */
-				if (len == 4)
-					memcpy(&dev->ip_netmask, ext, 4);
+				if (len == 4) {
+					uint32_t netmask;
+					memcpy(&netmask, ext, 4);
+					dev->ip_prefix_len =
+						netdev_netmask_width(netmask);
+				}
 				break;
 			case 3:	/* default gateway */
 				if (len >= 4)

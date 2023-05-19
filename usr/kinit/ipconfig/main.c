@@ -77,9 +77,9 @@ static void print_device_config(struct netdev *dev)
 		       my_inet_ntoa(dev->serverid ?
 				    dev->serverid : dev->ip_server));
 
-	printf(":\n address: %-16s ", my_inet_ntoa(dev->ip_addr));
-	printf("broadcast: %-16s ", my_inet_ntoa(dev->ip_broadcast));
-	printf("netmask: %-16s\n", my_inet_ntoa(dev->ip_netmask));
+	printf(":\n address: %s/%d ", my_inet_ntoa(dev->ip_addr),
+	       dev->ip_prefix_len);
+	printf("broadcast: %-16s\n", my_inet_ntoa(dev->ip_broadcast));
 	if (dev->routes != NULL) {
 		struct route *cur;
 		char *delim = "";
@@ -178,7 +178,7 @@ static void dump_device_config(struct netdev *dev)
 		write_option(f, "IPV4BROADCAST",
 				my_inet_ntoa(dev->ip_broadcast));
 		write_option(f, "IPV4NETMASK",
-				my_inet_ntoa(dev->ip_netmask));
+			     my_inet_ntoa(netdev_genmask(dev->ip_prefix_len)));
 		if (dev->routes != NULL) {
 			/* Use 6 digits to encode the index */
 			char key[23];
@@ -218,28 +218,28 @@ static void dump_device_config(struct netdev *dev)
 	}
 }
 
-static uint32_t inet_class_netmask(uint32_t ip)
+static int inet_class_prefix_len(uint32_t ip)
 {
 	ip = ntohl(ip);
 	if (IN_CLASSA(ip))
-		return htonl(IN_CLASSA_NET);
+		return 8;
 	if (IN_CLASSB(ip))
-		return htonl(IN_CLASSB_NET);
+		return 16;
 	if (IN_CLASSC(ip))
-		return htonl(IN_CLASSC_NET);
-	return INADDR_ANY;
+		return 24;
+	return -1;
 }
 
 static void postprocess_device(struct netdev *dev)
 {
-	if (dev->ip_netmask == INADDR_ANY) {
-		dev->ip_netmask = inet_class_netmask(dev->ip_addr);
-		printf("IP-Config: %s guessed netmask %s\n",
-		       dev->name, my_inet_ntoa(dev->ip_netmask));
+	if (dev->ip_prefix_len <= 0) {
+		dev->ip_prefix_len = inet_class_prefix_len(dev->ip_addr);
+		printf("IP-Config: %s guessed prefix length %d\n",
+		       dev->name, dev->ip_prefix_len);
 	}
 	if (dev->ip_broadcast == INADDR_ANY) {
-		dev->ip_broadcast =
-		    (dev->ip_addr & dev->ip_netmask) | ~dev->ip_netmask;
+		uint32_t netmask = netdev_genmask(dev->ip_prefix_len);
+		dev->ip_broadcast = (dev->ip_addr & netmask) | ~netmask;
 		printf("IP-Config: %s guessed broadcast address %s\n",
 		       dev->name, my_inet_ntoa(dev->ip_broadcast));
 	}
@@ -625,9 +625,14 @@ static int parse_device(struct netdev *dev, char *ip)
 			case 2:
 				parse_addr(&dev->ip_gateway, ip);
 				break;
-			case 3:
-				parse_addr(&dev->ip_netmask, ip);
+			case 3: {
+				uint32_t netmask;
+				/* TODO: support prefix length here as well */
+				parse_addr(&netmask, ip);
+				dev->ip_prefix_len =
+					netdev_netmask_width(netmask);
 				break;
+			}
 			case 4:
 				strncpy(dev->hostname, ip, SYS_NMLN - 1);
 				dev->hostname[SYS_NMLN - 1] = '\0';
@@ -682,8 +687,8 @@ static void bringup_one_dev(struct netdev *template, struct netdev *dev)
 		dev->ip_server = template->ip_server;
 	if (template->ip_gateway != INADDR_NONE)
 		dev->ip_gateway = template->ip_gateway;
-	if (template->ip_netmask != INADDR_NONE)
-		dev->ip_netmask = template->ip_netmask;
+	if (template->ip_prefix_len > 0)
+		dev->ip_prefix_len = template->ip_prefix_len;
 	if (template->ip_nameserver[0] != INADDR_NONE)
 		dev->ip_nameserver[0] = template->ip_nameserver[0];
 	if (template->ip_nameserver[1] != INADDR_NONE)
@@ -710,6 +715,7 @@ static struct netdev *add_device(char *info)
 
 	memset(dev, 0, sizeof(struct netdev));
 	dev->caps = default_caps;
+	dev->ip_prefix_len = -1;
 
 	if (parse_device(dev, info) == 0)
 		goto bail;

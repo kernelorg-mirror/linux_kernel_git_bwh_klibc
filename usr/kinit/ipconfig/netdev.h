@@ -34,9 +34,9 @@ struct netdev {
 
 	uint8_t proto;          /* a protocol used (e.g. PROTO_DHCP) */
 	uint32_t ip_addr;	/* my address           */
+	int ip_prefix_len; 	/* prefix length / netmask width */
 	uint32_t ip_broadcast;	/* broadcast address    */
 	uint32_t ip_server;	/* server address       */
-	uint32_t ip_netmask;	/* my subnet mask       */
 	uint32_t ip_gateway;	/* my gateway           */
 	uint32_t ip_nameserver[2];	/* two nameservers      */
 	uint32_t serverid;		/* dhcp serverid        */
@@ -88,15 +88,26 @@ static inline int netdev_running(struct netdev *dev)
 	return ret ? 0 : !!(flags & IFF_RUNNING);
 }
 
-static inline uint32_t netdev_genmask(uint32_t netmask_width)
+static inline uint32_t netdev_genmask(int netmask_width)
 {
-	/* Map netmask width to network mask in network byte order.
+	/* Map netmask width (prefix length) to mask in network byte order.
 	   Example: 24 -> "255.255.255.0" -> htonl(0xFFFFFF00) */
-	if (netmask_width == 0) {
+	if (netmask_width <= 0) {
 		return 0;
 	} else {
 		return htonl(~((1u << (32 - netmask_width)) - 1));
 	}
+}
+
+static inline int netdev_netmask_width(uint32_t netmask)
+{
+	/* Map netmask to width (prefix length). Return -1 if invalid */
+	int netmask_width;
+
+	if (netmask == 0)
+		return 0;
+	netmask_width = 33 - __builtin_ffs(ntohl(netmask));
+	return netmask == netdev_genmask(netmask_width) ? netmask_width : -1;
 }
 
 #endif /* IPCONFIG_NETDEV_H */

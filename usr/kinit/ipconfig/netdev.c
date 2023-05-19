@@ -70,8 +70,9 @@ int netdev_setaddress(struct netdev *dev)
 		return -1;
 	}
 
-	if (dev->ip_netmask != INADDR_ANY &&
-	    netdev_sif_addr(&ifr, SIOCSIFNETMASK, dev->ip_netmask) == -1) {
+	if (dev->ip_prefix_len > 0 &&
+	    netdev_sif_addr(&ifr, SIOCSIFNETMASK,
+			    netdev_genmask(dev->ip_prefix_len)) == -1) {
 		perror("SIOCSIFNETMASK");
 		return -1;
 	}
@@ -257,7 +258,7 @@ int netdev_init_if(struct netdev *dev)
 			dev->name, strerror(errno));
 		dev->ip_addr = 0;
 		dev->ip_broadcast = 0;
-		dev->ip_netmask = 0;
+		dev->ip_prefix_len = -1;
 		return 0;
 	}
 
@@ -268,11 +269,16 @@ int netdev_init_if(struct netdev *dev)
 		dev->ip_broadcast = 0;
 	}
 
-	if (dev->ip_netmask == INADDR_NONE &&
-	    netdev_gif_addr(&ifr, SIOCGIFNETMASK, &dev->ip_netmask) == -1) {
-		fprintf(stderr, "ipconfig: %s: SIOCGIFNETMASK: %s\n",
-			dev->name, strerror(errno));
-		dev->ip_netmask = 0;
+	if (dev->ip_prefix_len <= 0) {
+		uint32_t netmask;
+
+		if (netdev_gif_addr(&ifr, SIOCGIFNETMASK, &netmask) == -1) {
+			fprintf(stderr, "ipconfig: %s: SIOCGIFNETMASK: %s\n",
+				dev->name, strerror(errno));
+			dev->ip_prefix_len = -1;
+		} else {
+			dev->ip_prefix_len = netdev_netmask_width(netmask);
+		}
 	}
 
 	return 0;

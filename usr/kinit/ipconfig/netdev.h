@@ -38,6 +38,13 @@ struct netdev {
 		uint32_t gateway; /* BOOTP/DHCP gateway   */
 	} bootp;
 
+	struct {		/* IPv6 information     */
+		struct in6_addr orig_addr;
+		int orig_prefix_len;
+		uint32_t prefered_lft;
+		uint32_t valid_lft;
+	} ipv6;
+
 	int family;		/* address family used	*/
 	uint8_t proto;          /* a protocol used (e.g. PROTO_DHCP) */
 	ip_addr ip_addr;	/* my address           */

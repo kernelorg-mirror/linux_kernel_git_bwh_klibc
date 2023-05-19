@@ -768,18 +768,33 @@ static void setup_dev_from_template(struct netdev *dev, const char *name,
 
 	dev->name = strdup(name);
 	dev->family = template->family;
-	if (template->ip_addr.v4 != INADDR_NONE)
-		dev->ip_addr.v4 = template->ip_addr.v4;
-	if (template->ip_server.v4 != INADDR_NONE)
-		dev->ip_server.v4 = template->ip_server.v4;
-	if (template->ip_gateway.v4 != INADDR_NONE)
-		dev->ip_gateway.v4 = template->ip_gateway.v4;
-	if (template->ip_prefix_len > 0)
-		dev->ip_prefix_len = template->ip_prefix_len;
-	if (template->ip_nameserver[0].v4 != INADDR_NONE)
-		dev->ip_nameserver[0].v4 = template->ip_nameserver[0].v4;
-	if (template->ip_nameserver[1].v4 != INADDR_NONE)
-		dev->ip_nameserver[1].v4 = template->ip_nameserver[1].v4;
+	if (template->family == AF_INET) {
+		if (template->ip_addr.v4 != INADDR_NONE)
+			dev->ip_addr.v4 = template->ip_addr.v4;
+		if (template->ip_server.v4 != INADDR_NONE)
+			dev->ip_server.v4 = template->ip_server.v4;
+		if (template->ip_gateway.v4 != INADDR_NONE)
+			dev->ip_gateway.v4 = template->ip_gateway.v4;
+		if (template->ip_prefix_len > 0)
+			dev->ip_prefix_len = template->ip_prefix_len;
+		if (template->ip_nameserver[0].v4 != INADDR_NONE)
+			dev->ip_nameserver[0].v4 = template->ip_nameserver[0].v4;
+		if (template->ip_nameserver[1].v4 != INADDR_NONE)
+			dev->ip_nameserver[1].v4 = template->ip_nameserver[1].v4;
+	} else if (template->family == AF_INET6) {
+		if (template->ip_prefix_len >= 0) {
+			dev->ip_addr.v6 = template->ip_addr.v6;
+			dev->ip_prefix_len = template->ip_prefix_len;
+		}
+		if (!IN6_IS_ADDR_UNSPECIFIED(&template->ip_server.v6))
+			dev->ip_server.v6 = template->ip_server.v6;
+		if (!IN6_IS_ADDR_UNSPECIFIED(&template->ip_gateway.v6))
+			dev->ip_gateway.v6 = template->ip_gateway.v6;
+		if (!IN6_IS_ADDR_UNSPECIFIED(&template->ip_nameserver[0].v6))
+			dev->ip_nameserver[0].v6 = template->ip_nameserver[0].v6;
+		if (!IN6_IS_ADDR_UNSPECIFIED(&template->ip_nameserver[1].v6))
+			dev->ip_nameserver[1].v6 = template->ip_nameserver[1].v6;
+	}
 	if (template->hostname[0] != '\0')
 		strcpy(dev->hostname, template->hostname);
 	if (template->reqhostname[0] != '\0')

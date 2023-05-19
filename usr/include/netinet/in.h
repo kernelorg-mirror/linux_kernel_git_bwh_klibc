@@ -33,6 +33,9 @@
 
 #define IPPORT_RESERVED	1024
 
+#define INET_ADDRSTRLEN 16
+#define INET6_ADDRSTRLEN 46
+
 __extern int bindresvport(int sd, struct sockaddr_in *sin);
 
 #endif				/* _NETINET_IN_H */

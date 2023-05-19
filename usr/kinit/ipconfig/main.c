@@ -1,6 +1,7 @@
 #include <poll.h>
 #include <limits.h>
 #include <setjmp.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -27,7 +28,7 @@ static const char sysfs_class_net[] = "/sys/class/net";
 static const char *progname;
 static jmp_buf abort_buf;
 static char do_not_config;
-static unsigned int default_caps = CAP_DHCP | CAP_BOOTP;
+static const char *default_caps = "any";
 static int loop_timeout = -1;
 static int configured;
 static int bringup_first = 0;
@@ -570,34 +571,81 @@ static int add_one_dev(struct netdev *dev)
 
 static void parse_addr(int *family, ip_addr *addr, const char *ip)
 {
-	struct in_addr in;
+	int new_family;
 
-	assert(*family == AF_INET);
-	if (inet_aton(ip, &in) == 0) {
+	if (inet_pton(AF_INET, ip, addr) == 1)
+		new_family = AF_INET;
+	else if (inet_pton(AF_INET6, ip, addr) == 1)
+		new_family = AF_INET6;
+	else {
 		fprintf(stderr, "%s: can't parse IP address '%s'\n",
 			progname, ip);
 		longjmp(abort_buf, 1);
 	}
-	addr->v4 = in.s_addr;
+
+	if (*family == AF_UNSPEC) {
+		*family = new_family;
+	} else if (new_family != *family) {
+		fprintf(stderr, "%s: mismatched IP address types\n",
+			progname);
+		longjmp(abort_buf, 1);
+	}
+}
+
+static void
+parse_prefix_len_or_netmask(int *family, int *prefix_len, const char *ip)
+{
+	ip_addr netmask;
+	char *end;
+
+	/* Accept prefix length for both IPv4 and IPv6 */
+	*prefix_len = strtol(ip, &end, 10);
+	if (*end == '\0' && *prefix_len >= 0) {
+		if (*prefix_len <= 32)
+			return;
+		if (*family != AF_INET && *prefix_len <= 128) {
+			*family = AF_INET6;
+			return;
+		}
+	}
+
+	/* Accept netmask for IPv4 only */
+	if (*family == AF_INET6) {
+		fprintf(stderr, "%s: can't parse prefix length '%s'\n",
+			progname, ip);
+		longjmp(abort_buf, 1);
+	}
+	*family = AF_INET;
+	parse_addr(family, &netmask, ip);
+	*prefix_len = netdev_netmask_width(netmask.v4);
 }
 
 static unsigned int parse_proto(int *family, const char *ip)
 {
 	unsigned int caps = 0;
+	int new_family;
 
-	assert(*family == AF_INET);
-	if (*ip == '\0' || strcmp(ip, "on") == 0 || strcmp(ip, "any") == 0)
+	if (*ip == '\0' || strcmp(ip, "on") == 0 || strcmp(ip, "any") == 0) {
+		new_family = AF_INET;
 		caps = CAP_BOOTP | CAP_DHCP;
-	else if (strcmp(ip, "dhcp") == 0)
+	} else if (strcmp(ip, "dhcp") == 0) {
+		new_family = AF_INET;
 		caps = CAP_BOOTP | CAP_DHCP;
-	else if (strcmp(ip, "bootp") == 0)
+	} else if (strcmp(ip, "bootp") == 0) {
+		new_family = AF_INET;
 		caps = CAP_BOOTP;
-	else if (strcmp(ip, "none") == 0 || strcmp(ip, "static") == 0
-		 || strcmp(ip, "off") == 0)
+	} else if (strcmp(ip, "none") == 0 || strcmp(ip, "static") == 0
+		   || strcmp(ip, "off") == 0) {
 		goto bail;
-	else {
+	} else {
 		fprintf(stderr, "%s: invalid protocol '%s'\n", progname, ip);
 		longjmp(abort_buf, 1);
+	}
+	if (*family == AF_UNSPEC) {
+		*family = new_family;
+	} else if (new_family != *family) {
+		fprintf(stderr, "%s: invalid protocol '%s' for given IP address type\n",
+			progname, ip);
 	}
 bail:
 	return caps;
@@ -613,8 +661,6 @@ static int parse_device(struct netdev *dev, char *ip)
 
 	dprintf("IP-Config: parse_device: \"%s\"\n", ip);
 
-	dev->family = AF_INET;
-
 	if (strncmp(ip, "ip=", 3) == 0) {
 		ip += 3;
 		is_ip = 1;
@@ -629,11 +675,22 @@ static int parse_device(struct netdev *dev, char *ip)
 			dev->caps = parse_proto(&dev->family, ip);
 			bringup_first = 1;
 		} else {
+			dev->caps = parse_proto(&dev->family, default_caps);
 			dev->name = ip;
 		}
 	} else {
+		bool use_default_caps = true;
+
 		for (opt = 0; ip && *ip; ip = cp, opt++) {
-			if ((cp = strchr(ip, ':'))) {
+			/* To support IPv6 addresses, allow fields to
+			 * be enclosed in brackets, and ignore colons
+			 * between them */
+			if (*ip == '[' && (cp = strchr(ip + 1, ']')) &&
+			    cp[1] == ':') {
+				++ip;
+				*cp = '\0';
+				cp += 2;
+			} else if ((cp = strchr(ip, ':'))) {
 				*cp++ = '\0';
 			}
 			if (*ip == '\0')
@@ -642,7 +699,7 @@ static int parse_device(struct netdev *dev, char *ip)
 			switch (opt) {
 			case 0:
 				parse_addr(&dev->family, &dev->ip_addr, ip);
-				dev->caps = 0;
+				use_default_caps = false;
 				break;
 			case 1:
 				parse_addr(&dev->family, &dev->ip_server, ip);
@@ -650,15 +707,10 @@ static int parse_device(struct netdev *dev, char *ip)
 			case 2:
 				parse_addr(&dev->family, &dev->ip_gateway, ip);
 				break;
-			case 3: {
-				ip_addr netmask;
-				/* TODO: support prefix length here as well */
-				parse_addr(&dev->family, &netmask, ip);
-				if (dev->family == AF_INET)
-					dev->ip_prefix_len =
-						netdev_netmask_width(netmask.v4);
+			case 3:
+				parse_prefix_len_or_netmask(
+					&dev->family, &dev->ip_prefix_len, ip);
 				break;
-			}
 			case 4:
 				strncpy(dev->hostname, ip, SYS_NMLN - 1);
 				dev->hostname[SYS_NMLN - 1] = '\0';
@@ -670,6 +722,7 @@ static int parse_device(struct netdev *dev, char *ip)
 				break;
 			case 6:
 				dev->caps = parse_proto(&dev->family, ip);
+				use_default_caps = false;
 				break;
 			case 7:
 				parse_addr(&dev->family, &dev->ip_nameserver[0], ip);
@@ -682,6 +735,9 @@ static int parse_device(struct netdev *dev, char *ip)
 				break;
 			}
 		}
+
+		if (use_default_caps)
+			dev->caps = parse_proto(&dev->family, default_caps);
 	}
 
 	if (dev->name == NULL ||
@@ -741,7 +797,6 @@ static struct netdev *add_device(char *info)
 	}
 
 	memset(dev, 0, sizeof(struct netdev));
-	dev->caps = default_caps;
 	dev->ip_prefix_len = -1;
 
 	if (parse_device(dev, info) == 0)
@@ -887,11 +942,9 @@ int ipconfig_main(int argc, char *argv[])
 			break;
 
 		switch (c) {
-		case 'c': {
-			int family = AF_INET;
-			default_caps = parse_proto(&family, optarg);
+		case 'c':
+			default_caps = optarg;
 			break;
-		}
 		case 'p':
 			port = atoi(optarg);
 			if (port <= 0 || port > USHRT_MAX) {

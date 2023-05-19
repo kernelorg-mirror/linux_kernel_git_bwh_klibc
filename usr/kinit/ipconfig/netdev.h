@@ -10,6 +10,7 @@
 
 typedef union {
 	uint32_t v4;
+	struct in6_addr v6;
 } ip_addr;
 
 /* IPv4 only */

@@ -26,7 +26,7 @@ static const char sysfs_class_net[] = "/sys/class/net";
 static const char *progname;
 static jmp_buf abort_buf;
 static char do_not_config;
-static unsigned int default_caps = CAP_DHCP | CAP_BOOTP | CAP_RARP;
+static unsigned int default_caps = CAP_DHCP | CAP_BOOTP;
 static int loop_timeout = -1;
 static int configured;
 static int bringup_first = 0;
@@ -56,8 +56,6 @@ struct protoinfo {
 	{"bootp"},
 #define PROTO_DHCP  2
 	{"dhcp"},
-#define PROTO_RARP  3
-	{"rarp"}
 };
 
 static inline const char *my_inet_ntoa(uint32_t addr)
@@ -566,15 +564,11 @@ static unsigned int parse_proto(const char *ip)
 	unsigned int caps = 0;
 
 	if (*ip == '\0' || strcmp(ip, "on") == 0 || strcmp(ip, "any") == 0)
-		caps = CAP_BOOTP | CAP_DHCP | CAP_RARP;
-	else if (strcmp(ip, "both") == 0)
-		caps = CAP_BOOTP | CAP_RARP;
+		caps = CAP_BOOTP | CAP_DHCP;
 	else if (strcmp(ip, "dhcp") == 0)
 		caps = CAP_BOOTP | CAP_DHCP;
 	else if (strcmp(ip, "bootp") == 0)
 		caps = CAP_BOOTP;
-	else if (strcmp(ip, "rarp") == 0)
-		caps = CAP_RARP;
 	else if (strcmp(ip, "none") == 0 || strcmp(ip, "static") == 0
 		 || strcmp(ip, "off") == 0)
 		goto bail;
@@ -732,10 +726,9 @@ static struct netdev *add_device(char *info)
 	printf("IP-Config: %s hardware address", dev->name);
 	for (i = 0; i < dev->hwlen; i++)
 		printf("%c%02x", i == 0 ? ' ' : ':', dev->hwaddr[i]);
-	printf(" mtu %d%s%s\n", dev->mtu,
+	printf(" mtu %d%s\n", dev->mtu,
 	       dev->caps & CAP_DHCP ? " DHCP" :
-	       dev->caps & CAP_BOOTP ? " BOOTP" : "",
-	       dev->caps & CAP_RARP ? " RARP" : "");
+	       dev->caps & CAP_BOOTP ? " BOOTP" : "");
 	return dev;
 bail:
 	free(dev);

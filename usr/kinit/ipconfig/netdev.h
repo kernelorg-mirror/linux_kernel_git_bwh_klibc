@@ -32,10 +32,6 @@ struct netdev {
 		uint32_t gateway; /* BOOTP/DHCP gateway   */
 	} bootp;
 
-	struct {		/* RARP information     */
-		int fd;
-	} rarp;
-
 	uint8_t proto;          /* a protocol used (e.g. PROTO_DHCP) */
 	uint32_t ip_addr;	/* my address           */
 	uint32_t ip_broadcast;	/* broadcast address    */
@@ -65,7 +61,6 @@ extern struct netdev *ifaces;
  */
 #define CAP_BOOTP	(1<<0)
 #define CAP_DHCP	(1<<1)
-#define CAP_RARP	(1<<2)
 
 /*
  * Device states

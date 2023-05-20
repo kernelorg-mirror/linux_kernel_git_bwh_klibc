@@ -761,9 +761,13 @@ static void bringup_device(struct netdev *dev)
 	}
 }
 
-static void bringup_one_dev(struct netdev *template, struct netdev *dev)
+static void setup_dev_from_template(struct netdev *dev, const char *name,
+				    const struct netdev *template)
 {
-	assert(dev->family == AF_INET && template->family == AF_INET);
+	assert(dev->family == AF_UNSPEC);
+
+	dev->name = strdup(name);
+	dev->family = template->family;
 	if (template->ip_addr.v4 != INADDR_NONE)
 		dev->ip_addr.v4 = template->ip_addr.v4;
 	if (template->ip_server.v4 != INADDR_NONE)
@@ -780,12 +784,10 @@ static void bringup_one_dev(struct netdev *template, struct netdev *dev)
 		strcpy(dev->hostname, template->hostname);
 	if (template->reqhostname[0] != '\0')
 		strcpy(dev->reqhostname, template->reqhostname);
-	dev->caps &= template->caps;
-
-	bringup_device(dev);
+	dev->caps = template->caps;
 }
 
-static struct netdev *add_device(char *info)
+static struct netdev *add_device(char *info, struct netdev *template)
 {
 	struct netdev *dev;
 	int i;
@@ -799,7 +801,9 @@ static struct netdev *add_device(char *info)
 	memset(dev, 0, sizeof(struct netdev));
 	dev->ip_prefix_len = -1;
 
-	if (parse_device(dev, info) == 0)
+	if (template)
+		setup_dev_from_template(dev, info, template);
+	else if (parse_device(dev, info) == 0)
 		goto bail;
 
 	if (netdev_init_if(dev) == -1)
@@ -866,10 +870,10 @@ static int add_all_devices(struct netdev *template)
 		    (flags & (IFF_BROADCAST | IFF_POINTOPOINT))) {
 			dprintf("Trying to bring up %s\n", de->d_name);
 
-			dev = add_device(de->d_name);
+			dev = add_device(de->d_name, template);
 			if (!dev)
 				continue;
-			bringup_one_dev(template, dev);
+			bringup_device(dev);
 		}
 	}
 	closedir(d);
@@ -975,7 +979,7 @@ int ipconfig_main(int argc, char *argv[])
 			do_not_config = 1;
 			break;
 		case 'd':
-			dev = add_device(optarg);
+			dev = add_device(optarg, NULL);
 			if (dev)
 				bringup_device(dev);
 			break;
@@ -987,7 +991,7 @@ int ipconfig_main(int argc, char *argv[])
 	} while (1);
 
 	for (c = optind; c < argc; c++) {
-		dev = add_device(argv[c]);
+		dev = add_device(argv[c], NULL);
 		if (dev)
 			bringup_device(dev);
 	}

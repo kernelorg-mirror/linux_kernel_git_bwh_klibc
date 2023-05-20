@@ -45,7 +45,7 @@ const char *inet_ntop(int af, const void *cp, char *buf, size_t len)
 		return NULL;
 	}
 
-	if (xlen > len) {
+	if (xlen >= len) {
 		errno = ENOSPC;
 		return NULL;
 	}

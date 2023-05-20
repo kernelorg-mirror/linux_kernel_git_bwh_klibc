@@ -2,6 +2,7 @@
  * inet/inet_ntop.c
  */
 
+#include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
 #include <errno.h>
@@ -27,16 +28,30 @@ const char *inet_ntop(int af, const void *cp, char *buf, size_t len)
 	case AF_INET6:
 		{
 			const struct in6_addr *s = (const struct in6_addr *)cp;
+			bool dcolon_used = false;
+			size_t i;
 
-			xlen = snprintf(buf, len, "%x:%x:%x:%x:%x:%x:%x:%x",
-					ntohs(s->s6_addr16[0]),
-					ntohs(s->s6_addr16[1]),
-					ntohs(s->s6_addr16[2]),
-					ntohs(s->s6_addr16[3]),
-					ntohs(s->s6_addr16[4]),
-					ntohs(s->s6_addr16[5]),
-					ntohs(s->s6_addr16[6]),
-					ntohs(s->s6_addr16[7]));
+			xlen = 0;
+			i = 0;
+			do {
+				if (!dcolon_used && i < 7 &&
+				    s->s6_addr16[i] == 0 &&
+				    s->s6_addr16[i + 1] == 0) {
+					do
+						++i;
+					while (i < 8 && s->s6_addr16[i] == 0);
+					xlen += snprintf(
+						buf + xlen, len - xlen, "%s",
+						i == 8 ? "::" : ":");
+					dcolon_used = true;
+				} else {
+					xlen += snprintf(
+						buf + xlen, len - xlen, "%s%x",
+						i == 0 ? "" : ":",
+						ntohs(s->s6_addr16[i]));
+					++i;
+				}
+			} while (i < 8 && xlen < len);
 		}
 		break;
 

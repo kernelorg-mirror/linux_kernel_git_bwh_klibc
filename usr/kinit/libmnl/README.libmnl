@@ -1,0 +1,39 @@
+This version of libmnl was obtained from <https://git.netfilter.org/libmnl/>.
+It corresponds to tag libmnl-1.0.5.
+
+HOWTO sync branch:
+
+1) Generate mailbox of patches:
+
+ git format-patch --subject-prefix='' -N --stdout <changeset>.. \
+ | awk '(FNR == 1 || blank) && /^From / { header = 1; hash = $2 }
+        header && /^Subject:/ { sub("^Subject:", "Subject: [klibc] libmnl:") }
+        { print; blank = /^$/ }
+        header && blank {
+            print "[ libmnl commit", hash, "]"; print
+            header = 0
+        }' \
+ > libmnl.mbox
+
+2) Import patches from mailbox, adjusting their paths and excluding unwanted
+   files:
+
+ last_commit=$(git rev-parse HEAD)
+ git am --whitespace=fix -k -s --empty=drop -p1 --directory=usr/kinit/libmnl \
+       --exclude="usr/kinit/libmnl/*.am" \
+       --exclude="usr/kinit/libmnl/autogen.sh" \
+       --exclude="usr/kinit/libmnl/configure.*" \
+       --exclude="usr/kinit/libmnl/doxygen*" \
+       --exclude="usr/kinit/libmnl/examples/*" \
+       --exclude="usr/kinit/libmnl/.gitignore" \
+       --exclude="usr/kinit/libmnl/**.in" \
+       --exclude="usr/kinit/libmnl/include/linux/*" \
+       --exclude="usr/kinit/libmnl/m4/*" \
+       ../libmnl/libmnl.mbox
+ git rebase --no-keep-empty -f $last_commit
+
+3) update config.h
+
+Generate klibc config.h in libmnl repository:
+ ./autogen.sh
+ ./configure CC=klcc

@@ -11,7 +11,10 @@ objs := main.o netdev.o packet.o
 objs += dhcp_proto.o
 # bootp
 objs += bootp_proto.o
+# libmnl
+objs += $(addprefix ../libmnl/src/,attr.o callback.o nlmsg.o socket.o)
 
+KLIBCCFLAGS += -I$(srctree)/$(src)/../libmnl/include
 
 # TODO - do we want a stripped version
 # TODO - do we want the static.g + shared.g directories?

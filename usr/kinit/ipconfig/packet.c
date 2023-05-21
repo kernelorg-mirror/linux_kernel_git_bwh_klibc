@@ -21,8 +21,8 @@
 #include "netdev.h"
 #include "packet.h"
 
-uint16_t cfg_local_port = LOCAL_PORT;
-uint16_t cfg_remote_port = REMOTE_PORT;
+uint16_t bootp_local_port = BOOTP_LOCAL_PORT;
+uint16_t bootp_remote_port = BOOTP_REMOTE_PORT;
 
 int packet_open(struct netdev *dev)
 {
@@ -99,8 +99,8 @@ static struct header ipudp_hdrs = {
 	       .daddr		= INADDR_BROADCAST,
 	       },
 	.udp = {
-		.source		= __constant_htons(LOCAL_PORT),
-		.dest		= __constant_htons(REMOTE_PORT),
+		.source		= __constant_htons(BOOTP_LOCAL_PORT),
+		.dest		= __constant_htons(BOOTP_REMOTE_PORT),
 		.len		= 0,
 		.check		= 0,
 		},
@@ -133,9 +133,9 @@ int packet_send(struct netdev *dev, struct iovec *iov, int iov_len)
 	msg.msg_controllen = 0;
 	msg.msg_flags = 0;
 
-	if (cfg_local_port != LOCAL_PORT) {
-		ipudp_hdrs.udp.source = htons(cfg_local_port);
-		ipudp_hdrs.udp.dest = htons(cfg_remote_port);
+	if (bootp_local_port != BOOTP_LOCAL_PORT) {
+		ipudp_hdrs.udp.source = htons(bootp_local_port);
+		ipudp_hdrs.udp.dest = htons(bootp_remote_port);
 	}
 
 	dprintf("\n   udp src %d dst %d", ntohs(ipudp_hdrs.udp.source),
@@ -253,8 +253,8 @@ int packet_recv(struct netdev *dev, struct iovec *iov, int iov_len)
 	dprintf("\n   udp src %d dst %d ", ntohs(udp->source),
 		ntohs(udp->dest));
 
-	if (udp->source != htons(cfg_remote_port) ||
-	    udp->dest != htons(cfg_local_port))
+	if (udp->source != htons(bootp_remote_port) ||
+	    udp->dest != htons(bootp_local_port))
 		goto free_pkt;
 
 	if (ntohs(udp->len) > ret)

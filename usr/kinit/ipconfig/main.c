@@ -977,8 +977,8 @@ int ipconfig_main(int argc, char *argv[])
 					progname, port);
 				longjmp(abort_buf, 1);
 			}
-			cfg_local_port = port;
-			cfg_remote_port = cfg_local_port - 1;
+			bootp_local_port = port;
+			bootp_remote_port = bootp_local_port - 1;
 			break;
 		case 't':
 			loop_timeout = atoi(optarg);
@@ -1017,10 +1017,10 @@ int ipconfig_main(int argc, char *argv[])
 	}
 
 	if (check_autoconfig()) {
-		if (cfg_local_port != LOCAL_PORT) {
-			printf("IP-Config: binding source port to %d, "
+		if (bootp_local_port != BOOTP_LOCAL_PORT) {
+			printf("IP-Config: binding BOOTP/DHCP source port to %d, "
 			       "dest to %d\n",
-			       cfg_local_port, cfg_remote_port);
+			       bootp_local_port, bootp_remote_port);
 		}
 		err = loop();
 	}

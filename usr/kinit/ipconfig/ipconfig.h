@@ -4,11 +4,11 @@
 #include <stdint.h>
 #include <sys/types.h>
 
-#define LOCAL_PORT	68
-#define REMOTE_PORT	(LOCAL_PORT - 1)
+#define BOOTP_LOCAL_PORT	68
+#define BOOTP_REMOTE_PORT	67
 
-extern uint16_t cfg_local_port;
-extern uint16_t cfg_remote_port;
+extern uint16_t bootp_local_port;
+extern uint16_t bootp_remote_port;
 
 extern char vendor_class_identifier[];
 extern int vendor_class_identifier_len;

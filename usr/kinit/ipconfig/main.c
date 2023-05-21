@@ -192,35 +192,40 @@ static void dump_device_config(struct netdev *dev)
 	if (f) {
 		write_option(f, "DEVICE", dev->name);
 		write_option(f, "PROTO", protoinfos[dev->proto].name);
-		/* TODO: Option names will need to change for IPv6 */
-		assert(dev->family == AF_INET);
-		write_option(f, "IPV4ADDR",
-				my_inet_ntoa(dev->ip_addr.v4));
-		write_option(f, "IPV4BROADCAST",
-				my_inet_ntoa(dev->ip_broadcast));
-		write_option(f, "IPV4NETMASK",
-			     my_inet_ntoa(netdev_genmask(dev->ip_prefix_len)));
-		if (dev->routes != NULL) {
-			/* Use 6 digits to encode the index */
-			char key[23];
-			char value[19];
-			int i = 0;
-			struct route *cur;
-			for (cur = dev->routes; cur != NULL; cur = cur->next) {
-				snprintf(key, sizeof(key), "IPV4ROUTE%iSUBNET", i);
-				snprintf(value, sizeof(value), "%s/%u", my_inet_ntoa(cur->subnet), cur->netmask_width);
-				write_option(f, key, value);
-				snprintf(key, sizeof(key), "IPV4ROUTE%iGATEWAY", i);
-				write_option(f, key, my_inet_ntoa(cur->gateway));
-				i++;
+		if (dev->family == AF_INET) {
+			write_option(f, "IPV4ADDR",
+				     my_inet_ntoa(dev->ip_addr.v4));
+			write_option(f, "IPV4BROADCAST",
+				     my_inet_ntoa(dev->ip_broadcast));
+			write_option(f, "IPV4NETMASK",
+				     my_inet_ntoa(netdev_genmask(dev->ip_prefix_len)));
+			if (dev->routes != NULL) {
+				/* Use 6 digits to encode the index */
+				char key[23];
+				char value[19];
+				int i = 0;
+				struct route *cur;
+				for (cur = dev->routes; cur != NULL; cur = cur->next) {
+					snprintf(key, sizeof(key), "IPV4ROUTE%iSUBNET", i);
+					snprintf(value, sizeof(value), "%s/%u", my_inet_ntoa(cur->subnet), cur->netmask_width);
+					write_option(f, key, value);
+					snprintf(key, sizeof(key), "IPV4ROUTE%iGATEWAY", i);
+					write_option(f, key, my_inet_ntoa(cur->gateway));
+					i++;
+				}
+			} else {
+				write_option(f, "IPV4GATEWAY",
+					     my_inet_ntoa(dev->ip_gateway.v4));
 			}
 		} else {
-			write_option(f, "IPV4GATEWAY",
-				     my_inet_ntoa(dev->ip_gateway.v4));
+			write_option(f, "IPV6ADDR",
+				     my_inet_ntop(AF_INET6, &dev->ip_addr));
+			sprintf(buf21, "%d", dev->ip_prefix_len);
+			write_option(f, "IPV6PREFIXLEN", buf21);
 		}
-		write_option(f, "IPV4DNS0",
+		write_option(f, dev->family == AF_INET ? "IPV4DNS0" : "IPV6DNS0",
 			     my_inet_ntop(dev->family, &dev->ip_nameserver[0]));
-		write_option(f, "IPV4DNS1",
+		write_option(f, dev->family == AF_INET ? "IPV4DNS1" : "IPV6DNS1",
 			     my_inet_ntop(dev->family, &dev->ip_nameserver[1]));
 		write_option(f, "HOSTNAME",  dev->hostname);
 		write_option(f, "DNSDOMAIN", dev->dnsdomainname);

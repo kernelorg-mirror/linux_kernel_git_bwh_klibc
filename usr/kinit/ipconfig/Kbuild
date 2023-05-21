@@ -11,6 +11,8 @@ objs := main.o netdev.o packet.o dns.o
 objs += dhcp_proto.o
 # bootp
 objs += bootp_proto.o
+# dhcpv6
+objs += dhcpv6_proto.o
 # libmnl
 objs += $(addprefix ../libmnl/src/,attr.o callback.o nlmsg.o socket.o)
 

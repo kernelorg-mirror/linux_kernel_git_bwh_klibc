@@ -45,6 +45,13 @@ struct netdev {
 		uint32_t valid_lft;
 	} ipv6;
 
+	struct {		/* DHCPv6 information   */
+		uint8_t client_uuid[16];
+		struct timespec start_time;
+		uint8_t trans_id[3];
+		uint8_t serverid_opt[4 + 2 + 128];
+	} dhcpv6;
+
 	int family;		/* address family used	*/
 	uint8_t proto;          /* a protocol used (e.g. PROTO_DHCP) */
 	ip_addr ip_addr;	/* my address           */
@@ -75,6 +82,7 @@ extern struct netdev *ifaces;
  */
 #define CAP_BOOTP	(1<<0)
 #define CAP_DHCP	(1<<1)
+#define CAP_DHCPV6	(1<<2)
 
 /*
  * Configuration protocols
@@ -82,6 +90,7 @@ extern struct netdev *ifaces;
 #define PROTO_NONE	0
 #define PROTO_BOOTP	1
 #define PROTO_DHCP	2
+#define PROTO_DHCPV6	3
 
 struct state {
 	int state;
@@ -114,6 +123,8 @@ struct state_ops {
 #define DEVST_DHCPREQ	3
 #define DEVST_COMPLETE	4
 #define DEVST_ERROR	5
+#define DEVST_DHCPV6SOL 6
+#define DEVST_DHCPV6REQ 7
 
 int netdev_getflags(struct netdev *dev, short *flags);
 int netdev_setaddress(struct netdev *dev);

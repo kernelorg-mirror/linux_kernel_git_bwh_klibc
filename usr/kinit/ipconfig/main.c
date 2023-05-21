@@ -22,6 +22,7 @@
 #include "bootp_packet.h"
 #include "bootp_proto.h"
 #include "dhcp_proto.h"
+#include "dhcpv6_proto.h"
 #include "packet.h"
 
 static const char sysfs_class_net[] = "/sys/class/net";
@@ -44,6 +45,7 @@ struct protoinfo {
 	[PROTO_NONE]	= {"none"},
 	[PROTO_BOOTP]	= {"bootp"},
 	[PROTO_DHCP]	= {"dhcp"},
+	[PROTO_DHCPV6]  = {"dhcpv6"},
 };
 
 static inline const char *my_inet_ntoa(uint32_t addr)
@@ -342,7 +344,6 @@ static void process_timeout_event(struct state *s, time_t now)
 		s->state = s->restart_state;
 
 	ret = s->ops->timeout(s);
-
 	if (ret == -1) {
 		s->state = DEVST_ERROR;
 		s->expire = now + 1;
@@ -514,6 +515,8 @@ static void add_one_dev(struct netdev *dev)
 			      DEVST_DHCPDISC : DEVST_DHCPREQ);
 	else if (dev->caps & CAP_BOOTP)
 		add_one_state(&bootp_state_ops, dev, DEVST_BOOTP);
+	else if (dev->caps & CAP_DHCPV6)
+		add_one_state(&dhcpv6_state_ops, dev, DEVST_DHCPV6SOL);
 	else
 		assert(!"invalid dev->caps");
 
@@ -585,6 +588,9 @@ static unsigned int parse_proto(int *family, const char *ip)
 	} else if (strcmp(ip, "bootp") == 0) {
 		new_family = AF_INET;
 		caps = CAP_BOOTP;
+	} else if (strcmp(ip, "dhcpv6") == 0) {
+		new_family = AF_INET6;
+		caps = CAP_DHCPV6;
 	} else if (strcmp(ip, "none") == 0 || strcmp(ip, "static") == 0
 		   || strcmp(ip, "off") == 0) {
 		goto bail;
@@ -778,15 +784,22 @@ static struct netdev *add_device(char *info, struct netdev *template)
 	if (bootp_init_if(dev) == -1)
 		goto bail;
 
-	if (packet_open(dev) == -1)
-		goto bail;
+	if (dev->caps & (CAP_BOOTP | CAP_DHCP)) {
+		if (packet_open(dev) == -1)
+			goto bail;
+	} else {
+		assert(dev->caps == CAP_DHCPV6);
+		if (dhcpv6_open(dev) == -1)
+			goto bail;
+	}
 
 	printf("IP-Config: %s hardware address", dev->name);
 	for (i = 0; i < dev->hwlen; i++)
 		printf("%c%02x", i == 0 ? ' ' : ':', dev->hwaddr[i]);
 	printf(" mtu %d%s\n", dev->mtu,
 	       dev->caps & CAP_DHCP ? " DHCP" :
-	       dev->caps & CAP_BOOTP ? " BOOTP" : "");
+	       dev->caps & CAP_BOOTP ? " BOOTP" :
+	       dev->caps & CAP_DHCPV6 ? " DHCPv6" : "");
 	return dev;
 bail:
 	free(dev);

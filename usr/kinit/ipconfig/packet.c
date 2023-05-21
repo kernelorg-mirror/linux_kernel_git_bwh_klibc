@@ -59,14 +59,8 @@ int packet_open(struct netdev *dev)
 		return -1;
 	}
 
-	dev->pkt_fd = fd;
+	dev->socket = fd;
 	return fd;
-}
-
-void packet_close(struct netdev *dev)
-{
-	close(dev->pkt_fd);
-	dev->pkt_fd = -1;
 }
 
 static unsigned int ip_checksum(uint16_t *hdr, int len)
@@ -170,7 +164,7 @@ int packet_send(struct netdev *dev, struct iovec *iov, int iov_len)
 
 	dprintf("\n   bytes %d\n", len);
 
-	return sendmsg(dev->pkt_fd, &msg, 0);
+	return sendmsg(dev->socket, &msg, 0);
 }
 
 void packet_discard(struct netdev *dev)
@@ -181,7 +175,7 @@ void packet_discard(struct netdev *dev)
 
 	sll.sll_ifindex = dev->ifindex;
 
-	recvfrom(dev->pkt_fd, &iph, sizeof(iph), 0,
+	recvfrom(dev->socket, &iph, sizeof(iph), 0,
 		 (struct sockaddr *)&sll, &sllen);
 }
 
@@ -214,7 +208,7 @@ int packet_recv(struct netdev *dev, struct iovec *iov, int iov_len)
 	msg.msg_name = &sll;
 	msg.msg_namelen = sllen;
 
-	ret = recvfrom(dev->pkt_fd, &iph, sizeof(struct iphdr),
+	ret = recvfrom(dev->socket, &iph, sizeof(struct iphdr),
 		       MSG_PEEK, (struct sockaddr *)&sll, &sllen);
 	if (ret == -1)
 		return -1;
@@ -233,7 +227,7 @@ int packet_recv(struct netdev *dev, struct iovec *iov, int iov_len)
 	iov[0].iov_base = ip;
 	iov[0].iov_len = iphl + sizeof(struct udphdr);
 
-	ret = recvmsg(dev->pkt_fd, &msg, 0);
+	ret = recvmsg(dev->socket, &msg, 0);
 	if (ret == -1)
 		goto free_pkt;
 

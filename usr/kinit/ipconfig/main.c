@@ -281,7 +281,8 @@ static void complete_device(struct netdev *dev)
 	configure_device(dev);
 	dump_device_config(dev);
 	print_device_config(dev);
-	packet_close(dev);
+	close(dev->socket);
+	dev->socket = -1;
 
 	++configured;
 
@@ -439,7 +440,7 @@ static int do_pkt_recv(int nr, struct pollfd *fds, time_t now)
 	struct state *s;
 
 	for (i = 0, s = slist; s && nr; s = s->next) {
-		if (s->dev->pkt_fd != fds[i].fd)
+		if (s->dev->socket != fds[i].fd)
 			continue;
 		if (fds[i].revents) {
 			if (fds[i].revents & POLLRDNORM)
@@ -495,7 +496,7 @@ static int loop(void)
 			}
 
 			if (s->state != DEVST_ERROR) {
-				fds[i].fd = s->dev->pkt_fd;
+				fds[i].fd = s->dev->socket;
 				fds[i].events = POLLRDNORM;
 				i++;
 			}

@@ -64,7 +64,7 @@ struct netdev {
 	char *domainsearch;	/* decoded, NULL or malloc-ed  */
 	struct route *routes;	/* decoded, NULL or malloc-ed list */
 	long uptime;		/* when complete configuration */
-	int pkt_fd;		/* packet socket for this interface */
+	int socket;		/* socket for this interface */
 	struct netdev *next;	/* next configured i/f  */
 };
 

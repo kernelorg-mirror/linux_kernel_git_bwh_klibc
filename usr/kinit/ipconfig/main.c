@@ -24,6 +24,7 @@
 #include "dhcp_proto.h"
 #include "dhcpv6_proto.h"
 #include "packet.h"
+#include "slaac_proto.h"
 
 static const char sysfs_class_net[] = "/sys/class/net";
 static const char *progname;
@@ -46,6 +47,7 @@ struct protoinfo {
 	[PROTO_BOOTP]	= {"bootp"},
 	[PROTO_DHCP]	= {"dhcp"},
 	[PROTO_DHCPV6]  = {"dhcpv6"},
+	[PROTO_SLAAC]	= {"slaac"},
 };
 
 static inline const char *my_inet_ntoa(uint32_t addr)
@@ -269,7 +271,8 @@ static void complete_device(struct netdev *dev)
 	configure_device(dev);
 	dump_device_config(dev);
 	print_device_config(dev);
-	close(dev->socket);
+	if (dev->socket >= 0)
+		close(dev->socket);
 	dev->socket = -1;
 
 	++configured;
@@ -362,7 +365,7 @@ static void process_error_event(struct state *s, time_t now)
 	s->expire = now + 1;
 }
 
-static struct state *slist;
+struct state *slist;
 struct netdev *ifaces;
 
 /*
@@ -414,7 +417,7 @@ static int loop(void)
 		int pending = 0;
 		int done = 0;
 		int timeout_ms;
-		int x;
+		int x, fd;
 
 		for (i = 0, s = slist; s; s = s->next) {
 			dprintf("%s: state = %d\n", s->ops->get_name(s),
@@ -427,13 +430,17 @@ static int loop(void)
 
 			pending++;
 
+			fd = s->ops->get_fd(s);
+			if (fd == -1)
+				continue;
+
 			if (s->expire - now.tv_sec <= 0) {
 				dprintf("timeout\n");
 				process_timeout_event(s, now.tv_sec);
 			}
 
 			if (s->state != DEVST_ERROR) {
-				fds[i].fd = s->ops->get_fd(s);
+				fds[i].fd = fd;
 				fds[i].events = POLLRDNORM;
 				i++;
 			}
@@ -517,6 +524,8 @@ static void add_one_dev(struct netdev *dev)
 		add_one_state(&bootp_state_ops, dev, DEVST_BOOTP);
 	else if (dev->caps & CAP_DHCPV6)
 		add_one_state(&dhcpv6_state_ops, dev, DEVST_DHCPV6SOL);
+	else if (dev->caps & CAP_SLAAC)
+		add_one_state(&slaac_dev_state_ops, dev, DEVST_SLAACDEV);
 	else
 		assert(!"invalid dev->caps");
 
@@ -591,6 +600,9 @@ static unsigned int parse_proto(int *family, const char *ip)
 	} else if (strcmp(ip, "dhcpv6") == 0) {
 		new_family = AF_INET6;
 		caps = CAP_DHCPV6;
+	} else if (strcmp(ip, "slaac") == 0) {
+		new_family = AF_INET6;
+		caps = CAP_SLAAC;
 	} else if (strcmp(ip, "none") == 0 || strcmp(ip, "static") == 0
 		   || strcmp(ip, "off") == 0) {
 		goto bail;
@@ -787,10 +799,12 @@ static struct netdev *add_device(char *info, struct netdev *template)
 	if (dev->caps & (CAP_BOOTP | CAP_DHCP)) {
 		if (packet_open(dev) == -1)
 			goto bail;
-	} else {
-		assert(dev->caps == CAP_DHCPV6);
+	} else if (dev->caps == CAP_DHCPV6) {
 		if (dhcpv6_open(dev) == -1)
 			goto bail;
+	} else {
+		assert(dev->caps == CAP_SLAAC);
+		dev->socket = -1;
 	}
 
 	printf("IP-Config: %s hardware address", dev->name);
@@ -799,7 +813,8 @@ static struct netdev *add_device(char *info, struct netdev *template)
 	printf(" mtu %d%s\n", dev->mtu,
 	       dev->caps & CAP_DHCP ? " DHCP" :
 	       dev->caps & CAP_BOOTP ? " BOOTP" :
-	       dev->caps & CAP_DHCPV6 ? " DHCPv6" : "");
+	       dev->caps & CAP_DHCPV6 ? " DHCPv6" :
+	       dev->caps & CAP_SLAAC ? " SLAAC" : "");
 	return dev;
 bail:
 	free(dev);
@@ -864,12 +879,24 @@ static int check_autoconfig(void)
 	int ndev = 0, nauto = 0;
 	struct state *s;
 	struct netdev *dev;
+	struct slaac_state *slaac = NULL;
 
 	for (s = slist; s; s = s->next) {
+		if (s->state == DEVST_SLAACNL)
+			continue;
 		ndev++;
 		dev = s->context;
-		if (dev->caps)
+		if (dev->caps) {
 			nauto++;
+			if (dev->caps & CAP_SLAAC) {
+				if (!slaac) {
+					slaac = slaac_open();
+					add_one_state(&slaac_nl_state_ops,
+						      slaac, DEVST_SLAACNL);
+				}
+				slaac_add_dev(slaac, dev);
+			}
+		}
 	}
 
 	if (ndev == 0) {

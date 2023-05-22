@@ -13,6 +13,8 @@ objs += dhcp_proto.o
 objs += bootp_proto.o
 # dhcpv6
 objs += dhcpv6_proto.o
+# slaac
+objs += slaac_proto.o
 # libmnl
 objs += $(addprefix ../libmnl/src/,attr.o callback.o nlmsg.o socket.o)
 

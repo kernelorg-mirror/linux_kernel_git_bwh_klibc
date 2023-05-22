@@ -1,6 +1,7 @@
 #ifndef IPCONFIG_NETDEV_H
 #define IPCONFIG_NETDEV_H
 
+#include <stdbool.h>
 #include <arpa/inet.h>
 #include <sys/utsname.h>
 #include <net/if.h>
@@ -52,6 +53,10 @@ struct netdev {
 		uint8_t serverid_opt[4 + 2 + 128];
 	} dhcpv6;
 
+	struct {		/* SLAAC information    */
+		bool have_addr;
+	} slaac;
+
 	int family;		/* address family used	*/
 	uint8_t proto;          /* a protocol used (e.g. PROTO_DHCP) */
 	ip_addr ip_addr;	/* my address           */
@@ -83,6 +88,7 @@ extern struct netdev *ifaces;
 #define CAP_BOOTP	(1<<0)
 #define CAP_DHCP	(1<<1)
 #define CAP_DHCPV6	(1<<2)
+#define CAP_SLAAC	(1<<3)
 
 /*
  * Configuration protocols
@@ -91,6 +97,7 @@ extern struct netdev *ifaces;
 #define PROTO_BOOTP	1
 #define PROTO_DHCP	2
 #define PROTO_DHCPV6	3
+#define PROTO_SLAAC	4
 
 struct state {
 	int state;
@@ -103,6 +110,8 @@ struct state {
 
 	struct state *next;
 };
+
+extern struct state *slist;
 
 struct state_ops {
 	int (*get_fd)(const struct state *);
@@ -125,6 +134,8 @@ struct state_ops {
 #define DEVST_ERROR	5
 #define DEVST_DHCPV6SOL 6
 #define DEVST_DHCPV6REQ 7
+#define DEVST_SLAACDEV	8
+#define DEVST_SLAACNL	9
 
 int netdev_getflags(struct netdev *dev, short *flags);
 int netdev_setaddress(struct netdev *dev);

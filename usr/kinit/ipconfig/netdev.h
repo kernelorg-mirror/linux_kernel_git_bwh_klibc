@@ -53,8 +53,9 @@ struct netdev {
 		uint8_t serverid_opt[4 + 2 + 128];
 	} dhcpv6;
 
-	struct {		/* SLAAC information    */
+	struct {		/* SLAAC/RA-DNS information */
 		bool have_addr;
+		bool have_dns;
 	} slaac;
 
 	int family;		/* address family used	*/

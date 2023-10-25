@@ -25,7 +25,7 @@
  *
  *  uint8_t *tmp
  *   *tmp is a pointer to a temporary memory space for decoding
- *   compressed lists.
+ *   compressed lists, or NULL if compression should not be supported.
  *   The memory size must be equal to or more than ext_size.
  *   'memset(tmp, 0, sizeof(tmp));' is not required, but values in *tmp
  *   are changed in decoding process.
@@ -51,12 +51,13 @@ char *dns_list_decode(const void *ext, int16_t ext_size, void *tmp)
 	char *decoded_str;
 	int_fast32_t dst_i;
 
-	if (ext == NULL || ext_size <= 0 || tmp == NULL)
+	if (ext == NULL || ext_size <= 0)
 		return NULL;
 
 	u8ext = (uint8_t *)ext;
 	is_pointee = tmp;
-	memset(is_pointee, 0, (size_t)ext_size);
+	if (is_pointee)
+		memset(is_pointee, 0, (size_t)ext_size);
 	is_pointee_size = 0;
 
 	/*
@@ -79,7 +80,8 @@ char *dns_list_decode(const void *ext, int16_t ext_size, void *tmp)
 			i++;
 			if (i == ext_size)
 				break;
-			is_pointee_size = i;
+			if (is_pointee)
+				is_pointee_size = i;
 		} else if (u8ext[i] < 0x40) {
 			/* Label(sub-domain string) */
 			int j;
@@ -94,14 +96,14 @@ char *dns_list_decode(const void *ext, int16_t ext_size, void *tmp)
 				     ('a' <= u8ext[j] && u8ext[j] <= 'z')))
 					return NULL;
 
-			is_pointee[i] = 1;
+			if (is_pointee)
+				is_pointee[i] = 1;
 			decoded_size += u8ext[i] + 1; /* for Label + '.' */
 			currentdomain_is_singledot = 0;
 			i += u8ext[i] + 1;
-		} else if (u8ext[i] < 0xc0)
+		} else if (u8ext[i] < 0xc0 || !is_pointee) {
 			return NULL;
-
-		else {
+		} else {
 			/* Compression-pointer (to a prior Label) */
 			int_fast32_t p;
 

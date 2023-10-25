@@ -38,26 +38,12 @@ static int n_devices = 0;
 char vendor_class_identifier[260];
 int vendor_class_identifier_len;
 
-struct state {
-	int state;
-	int restart_state;
-	time_t expire;
-	int retry_period;
-
-	struct netdev *dev;
-	struct state *next;
-};
-
-/* #define PROTO_x : for uint8_t proto of struct netdev */
 struct protoinfo {
 	char *name;
 } protoinfos[] = {
-#define PROTO_NONE  0
-	{"none"},
-#define PROTO_BOOTP 1
-	{"bootp"},
-#define PROTO_DHCP  2
-	{"dhcp"},
+	[PROTO_NONE]	= {"none"},
+	[PROTO_BOOTP]	= {"bootp"},
+	[PROTO_DHCP]	= {"dhcp"},
 };
 
 static inline const char *my_inet_ntoa(uint32_t addr)

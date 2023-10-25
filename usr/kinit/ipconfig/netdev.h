@@ -77,6 +77,23 @@ extern struct netdev *ifaces;
 #define CAP_DHCP	(1<<1)
 
 /*
+ * Configuration protocols
+ */
+#define PROTO_NONE	0
+#define PROTO_BOOTP	1
+#define PROTO_DHCP	2
+
+struct state {
+	int state;
+	int restart_state;
+	time_t expire;
+	int retry_period;
+
+	struct netdev *dev;
+	struct state *next;
+};
+
+/*
  * Device states
  */
 #define DEVST_UP	0

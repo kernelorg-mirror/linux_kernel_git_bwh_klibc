@@ -481,40 +481,43 @@ bail:
 	return rc;
 }
 
-static int add_one_dev(struct netdev *dev)
+static void add_one_state(const struct state_ops *ops, void *context,
+			  int init_state)
 {
 	struct state *state;
 
 	state = malloc(sizeof(struct state));
-	if (!state)
-		return -1;
+	if (!state) {
+		fprintf(stderr, "%s: out of memory\n", progname);
+		longjmp(abort_buf, 1);
+	}
 
-	state->context = dev;
 	state->expire = time(NULL);
 	state->retry_period = 1;
+	state->restart_state = state->state = init_state;
 
-	/*
-	 * Select the state that we start from.
-	 */
-	if (dev->caps & CAP_DHCP) {
-		if (dev->ip_addr.v4 == INADDR_ANY)
-			state->restart_state = state->state = DEVST_DHCPDISC;
-		else
-			state->restart_state = state->state = DEVST_DHCPREQ;
-		state->ops = &dhcp_state_ops;
-	} else if (dev->caps & CAP_BOOTP) {
-		state->restart_state = state->state = DEVST_BOOTP;
-		state->ops = &bootp_state_ops;
-	} else {
-		assert(!"invalid dev->caps");
-	}
+	state->ops = ops;
+	state->context = context;
 
 	state->next = slist;
 	slist = state;
+}
+
+static void add_one_dev(struct netdev *dev)
+{
+	/*
+	 * Select the state that we start from.
+	 */
+	if (dev->caps & CAP_DHCP)
+		add_one_state(&dhcp_state_ops, dev,
+			      (dev->ip_addr.v4 == INADDR_ANY) ?
+			      DEVST_DHCPDISC : DEVST_DHCPREQ);
+	else if (dev->caps & CAP_BOOTP)
+		add_one_state(&bootp_state_ops, dev, DEVST_BOOTP);
+	else
+		assert(!"invalid dev->caps");
 
 	n_devices++;
-
-	return 0;
 }
 
 static void parse_addr(int *family, ip_addr *addr, const char *ip)

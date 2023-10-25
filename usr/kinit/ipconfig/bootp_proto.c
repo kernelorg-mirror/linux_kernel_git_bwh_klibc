@@ -31,7 +31,7 @@ static uint8_t bootp_options[312] = {
 /*
  * Send a plain bootp request packet with options
  */
-int bootp_send_request(struct netdev *dev)
+static int bootp_send_request(struct netdev *dev)
 {
 	struct bootp_hdr bootp;
 	struct iovec iov[] = {
@@ -511,7 +511,7 @@ int bootp_parse(struct netdev *dev, struct bootp_hdr *hdr,
  * 0 = Unexpected packet, discarded
  * 1 = Correctly received and parsed packet
  */
-int bootp_recv_reply(struct netdev *dev)
+static int bootp_recv_reply(struct netdev *dev)
 {
 	struct bootp_hdr bootp;
 	uint8_t bootp_options[BOOTP_EXTS_SIZE];
@@ -567,3 +567,44 @@ int bootp_init_if(struct netdev *dev)
 
 	return 0;
 }
+
+static int bootp_receive(struct state *s)
+{
+	struct netdev *dev = s->context;
+	int handled = 1;
+
+	s->restart_state = DEVST_BOOTP;
+	switch (bootp_recv_reply(dev)) {
+	case -1:
+		s->state = DEVST_ERROR;
+		break;
+	case 0:
+		handled = 0;
+		break;
+	case 1:
+		s->state = DEVST_COMPLETE;
+		dev->proto = PROTO_BOOTP;
+		dprintf("\n   bootp reply\n");
+		break;
+	}
+
+	return handled;
+}
+
+static int bootp_timeout(struct state *s)
+{
+	struct netdev *dev = s->context;
+
+	s->restart_state = DEVST_BOOTP;
+	return bootp_send_request(dev);
+}
+
+const struct state_ops bootp_state_ops = {
+	.get_fd = state_get_netdev_socket,
+#ifdef DEBUG
+	.get_name = state_get_netdev_name,
+#endif
+	.receive = bootp_receive,
+	.timeout = bootp_timeout,
+	.complete = state_complete_netdev,
+};

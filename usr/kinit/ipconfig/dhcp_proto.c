@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
+#include <assert.h>
 
 #include "ipconfig.h"
 #include "netdev.h"
@@ -261,7 +262,7 @@ static int dhcp_send(struct netdev *dev, struct iovec *vec)
 /*
  * Send a DHCP discover packet
  */
-int dhcp_send_discover(struct netdev *dev)
+static int dhcp_send_discover(struct netdev *dev)
 {
 	dev->ip_addr.v4 = INADDR_ANY;
 	dev->ip_gateway.v4 = INADDR_ANY;
@@ -274,7 +275,7 @@ int dhcp_send_discover(struct netdev *dev)
 /*
  * Receive a DHCP offer packet
  */
-int dhcp_recv_offer(struct netdev *dev)
+static int dhcp_recv_offer(struct netdev *dev)
 {
 	return dhcp_recv(dev);
 }
@@ -282,7 +283,7 @@ int dhcp_recv_offer(struct netdev *dev)
 /*
  * Send a DHCP request packet
  */
-int dhcp_send_request(struct netdev *dev)
+static int dhcp_send_request(struct netdev *dev)
 {
 	memcpy(&dhcp_request_hdr[SERVER_IP_OFF], &dev->serverid, 4);
 	memcpy(&dhcp_request_hdr[REQ_IP_OFF], &dev->ip_addr, 4);
@@ -295,7 +296,72 @@ int dhcp_send_request(struct netdev *dev)
 /*
  * Receive a DHCP ack packet
  */
-int dhcp_recv_ack(struct netdev *dev)
+static int dhcp_recv_ack(struct netdev *dev)
 {
 	return dhcp_recv(dev);
 }
+
+static int dhcp_receive(struct state *s)
+{
+	struct netdev *dev = s->context;
+	int handled = 1;
+
+	if (s->state == DEVST_DHCPDISC) {
+		s->restart_state = DEVST_DHCPDISC;
+		switch (dhcp_recv_offer(dev)) {
+		case -1:
+			s->state = DEVST_ERROR;
+			break;
+		case 0:
+			handled = 0;
+			break;
+		case DHCPOFFER:	/* Offer received */
+			s->state = DEVST_DHCPREQ;
+			dhcp_send_request(dev);
+			break;
+		}
+	} else {
+		assert(s->state == DEVST_DHCPREQ);
+		s->restart_state = DEVST_DHCPDISC;
+		switch (dhcp_recv_ack(dev)) {
+		case -1:	/* error */
+			s->state = DEVST_ERROR;
+			break;
+		case 0:
+			handled = 0;
+			break;
+		case DHCPACK:	/* ACK received */
+			s->state = DEVST_COMPLETE;
+			dev->proto = PROTO_DHCP;
+			break;
+		case DHCPNAK:	/* NAK received */
+			s->state = DEVST_DHCPDISC;
+			break;
+		}
+	}
+
+	return handled;
+}
+
+static int dhcp_timeout(struct state *s)
+{
+	struct netdev *dev = s->context;
+
+	s->restart_state = DEVST_DHCPDISC;
+	if (s->state == DEVST_DHCPDISC) {
+		return dhcp_send_discover(dev);
+	} else {
+		assert(s->state == DEVST_DHCPREQ);
+		return dhcp_send_request(dev);
+	}
+}
+
+const struct state_ops dhcp_state_ops = {
+	.get_fd	= state_get_netdev_socket,
+#ifdef DEBUG
+	.get_name = state_get_netdev_name,
+#endif
+	.receive = dhcp_receive,
+	.timeout = dhcp_timeout,
+	.complete = state_complete_netdev,
+};

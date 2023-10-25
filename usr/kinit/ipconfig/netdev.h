@@ -89,8 +89,20 @@ struct state {
 	time_t expire;
 	int retry_period;
 
-	struct netdev *dev;
+	const struct state_ops *ops;
+	void *context;
+
 	struct state *next;
+};
+
+struct state_ops {
+	int (*get_fd)(const struct state *);
+#ifdef DEBUG
+	const char *(*get_name)(const struct state *);
+#endif
+	int (*receive)(struct state *);
+	int (*timeout)(struct state *);
+	void (*complete)(struct state *);
 };
 
 /*
@@ -140,5 +152,9 @@ static inline int netdev_netmask_width(uint32_t netmask)
 	netmask_width = 33 - __builtin_ffs(ntohl(netmask));
 	return netmask == netdev_genmask(netmask_width) ? netmask_width : -1;
 }
+
+int state_get_netdev_socket(const struct state *s);
+const char *state_get_netdev_name(const struct state *s);
+void state_complete_netdev(struct state *s);
 
 #endif /* IPCONFIG_NETDEV_H */

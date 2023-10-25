@@ -11,9 +11,6 @@
 #define DHCPRELEASE     7
 #define DHCPINFORM      8
 
-int dhcp_send_discover(struct netdev *dev);
-int dhcp_recv_offer(struct netdev *dev);
-int dhcp_send_request(struct netdev *dev);
-int dhcp_recv_ack(struct netdev *dev);
+extern const struct state_ops dhcp_state_ops;
 
 #endif /* IPCONFIG_DHCP_PROTO_H */

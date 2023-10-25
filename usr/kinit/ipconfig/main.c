@@ -276,6 +276,27 @@ static void complete_device(struct netdev *dev)
 	ifaces = dev;
 }
 
+int state_get_netdev_socket(const struct state *s)
+{
+	const struct netdev *dev = s->context;
+
+	return dev->socket;
+}
+
+#ifdef DEBUG
+const char *state_get_netdev_name(const struct state *s)
+{
+	const struct netdev *dev = s->context;
+
+	return dev->name;
+}
+#endif
+
+void state_complete_netdev(struct state *s)
+{
+	complete_device(s->context);
+}
+
 /*
  * Returns:
  *  0 = Not handled, try again later
@@ -283,75 +304,21 @@ static void complete_device(struct netdev *dev)
  */
 static int process_receive_event(struct state *s, time_t now)
 {
-	int handled = 1;
+	int handled;
 
 	switch (s->state) {
 	case DEVST_ERROR:
 		return 0; /* Not handled */
 	case DEVST_COMPLETE:
 		return 0; /* Not handled as already configured */
-
-	case DEVST_BOOTP:
-		s->restart_state = DEVST_BOOTP;
-		switch (bootp_recv_reply(s->dev)) {
-		case -1:
-			s->state = DEVST_ERROR;
-			break;
-		case 0:
-			handled = 0;
-			break;
-		case 1:
-			s->state = DEVST_COMPLETE;
-			s->dev->proto = PROTO_BOOTP;
-			dprintf("\n   bootp reply\n");
-			break;
-		}
-		break;
-
-	case DEVST_DHCPDISC:
-		s->restart_state = DEVST_DHCPDISC;
-		switch (dhcp_recv_offer(s->dev)) {
-		case -1:
-			s->state = DEVST_ERROR;
-			break;
-		case 0:
-			handled = 0;
-			break;
-		case DHCPOFFER:	/* Offer received */
-			s->state = DEVST_DHCPREQ;
-			dhcp_send_request(s->dev);
-			break;
-		}
-		break;
-
-	case DEVST_DHCPREQ:
-		s->restart_state = DEVST_DHCPDISC;
-		switch (dhcp_recv_ack(s->dev)) {
-		case -1:	/* error */
-			s->state = DEVST_ERROR;
-			break;
-		case 0:
-			handled = 0;
-			break;
-		case DHCPACK:	/* ACK received */
-			s->state = DEVST_COMPLETE;
-			s->dev->proto = PROTO_DHCP;
-			break;
-		case DHCPNAK:	/* NAK received */
-			s->state = DEVST_DHCPDISC;
-			break;
-		}
-		break;
-
 	default:
-		dprintf("\n");
-		handled = 0;
+		handled = s->ops->receive(s);
 		break;
 	}
 
 	switch (s->state) {
 	case DEVST_COMPLETE:
-		complete_device(s->dev);
+		s->ops->complete(s);
 		break;
 
 	case DEVST_ERROR:
@@ -374,25 +341,7 @@ static void process_timeout_event(struct state *s, time_t now)
 	if (s->state == DEVST_ERROR)
 		s->state = s->restart_state;
 
-	/*
-	 * Now send a packet depending on our state.
-	 */
-	switch (s->state) {
-	case DEVST_BOOTP:
-		ret = bootp_send_request(s->dev);
-		s->restart_state = DEVST_BOOTP;
-		break;
-
-	case DEVST_DHCPDISC:
-		ret = dhcp_send_discover(s->dev);
-		s->restart_state = DEVST_DHCPDISC;
-		break;
-
-	case DEVST_DHCPREQ:
-		ret = dhcp_send_request(s->dev);
-		s->restart_state = DEVST_DHCPDISC;
-		break;
-	}
+	ret = s->ops->timeout(s);
 
 	if (ret == -1) {
 		s->state = DEVST_ERROR;
@@ -426,7 +375,7 @@ static int do_pkt_recv(int nr, struct pollfd *fds, time_t now)
 	struct state *s;
 
 	for (i = 0, s = slist; s && nr; s = s->next) {
-		if (s->dev->socket != fds[i].fd)
+		if (s->ops->get_fd(s) != fds[i].fd)
 			continue;
 		if (fds[i].revents) {
 			if (fds[i].revents & POLLRDNORM)
@@ -467,7 +416,8 @@ static int loop(void)
 		int x;
 
 		for (i = 0, s = slist; s; s = s->next) {
-			dprintf("%s: state = %d\n", s->dev->name, s->state);
+			dprintf("%s: state = %d\n", s->ops->get_name(s),
+				s->state);
 
 			if (s->state == DEVST_COMPLETE) {
 				done++;
@@ -482,7 +432,7 @@ static int loop(void)
 			}
 
 			if (s->state != DEVST_ERROR) {
-				fds[i].fd = s->dev->socket;
+				fds[i].fd = s->ops->get_fd(s);
 				fds[i].events = POLLRDNORM;
 				i++;
 			}
@@ -539,19 +489,25 @@ static int add_one_dev(struct netdev *dev)
 	if (!state)
 		return -1;
 
-	state->dev = dev;
+	state->context = dev;
 	state->expire = time(NULL);
 	state->retry_period = 1;
 
 	/*
 	 * Select the state that we start from.
 	 */
-	if (dev->caps & CAP_DHCP && dev->ip_addr.v4 == INADDR_ANY)
-		state->restart_state = state->state = DEVST_DHCPDISC;
-	else if (dev->caps & CAP_DHCP)
-		state->restart_state = state->state = DEVST_DHCPREQ;
-	else if (dev->caps & CAP_BOOTP)
+	if (dev->caps & CAP_DHCP) {
+		if (dev->ip_addr.v4 == INADDR_ANY)
+			state->restart_state = state->state = DEVST_DHCPDISC;
+		else
+			state->restart_state = state->state = DEVST_DHCPREQ;
+		state->ops = &dhcp_state_ops;
+	} else if (dev->caps & CAP_BOOTP) {
 		state->restart_state = state->state = DEVST_BOOTP;
+		state->ops = &bootp_state_ops;
+	} else {
+		assert(!"invalid dev->caps");
+	}
 
 	state->next = slist;
 	slist = state;
@@ -891,10 +847,12 @@ static int check_autoconfig(void)
 {
 	int ndev = 0, nauto = 0;
 	struct state *s;
+	struct netdev *dev;
 
 	for (s = slist; s; s = s->next) {
 		ndev++;
-		if (s->dev->caps)
+		dev = s->context;
+		if (dev->caps)
 			nauto++;
 	}
 

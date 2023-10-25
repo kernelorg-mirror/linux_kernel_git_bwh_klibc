@@ -6,7 +6,7 @@ static-y := static/ipconfig
 shared-y := shared/ipconfig
 
 # common .o files
-objs := main.o netdev.o packet.o
+objs := main.o netdev.o packet.o dns.o
 # dhcp
 objs += dhcp_proto.o
 # bootp
